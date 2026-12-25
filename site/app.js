@@ -3,53 +3,35 @@
   const root = document.documentElement;
   root.classList.add("interactive");
   const cfg = window.PORTFOLIO_SETTINGS || {};
-  const themes = ["ember", "storm", "void", "verdant"];
   const media = matchMedia("(prefers-reduced-motion: reduce)");
-  const pointerMedia = matchMedia("(hover: hover) and (pointer: fine)");
+  const storyMedia = matchMedia("(min-width: 1000px) and (min-height: 620px)");
   const get = key => {try { return localStorage.getItem(key); } catch (_) { return null; }};
-  const save = (key, value) => {try { localStorage.setItem(key, value); } catch (_) {}};
-  const themeButtons = [...document.querySelectorAll("[data-theme-choice]")];
-  const themeStatus = document.getElementById("theme-status");
+  const save = (key,value) => {try {localStorage.setItem(key,value);} catch (_) {}};
   const motionBtn = document.getElementById("motion-toggle");
-  let manuallyPaused = get("portfolio-motion") === "paused";
-  const paused = () => manuallyPaused || media.matches;
-  let redraw = () => {};
-
-  function setTheme(theme, announce = false) {
-    if (!themes.includes(theme)) theme = "ember";
-    root.dataset.theme = theme;
-    themeButtons.forEach(btn => btn.setAttribute("aria-pressed", String(btn.dataset.themeChoice === theme)));
-    if (announce) {
-      save("portfolio-theme", theme);
-      themeStatus.textContent = theme[0].toUpperCase() + theme.slice(1) + " theme selected";
-    }
-    redraw();
-  }
-  const previousTheme = get("portfolio-theme");
-  setTheme(themes.includes(previousTheme) ? previousTheme : "ember");
-  themeButtons.forEach(btn => btn.addEventListener("click", () => setTheme(btn.dataset.themeChoice, true)));
-
+  let manuallyPaused = get("portfolio-motion")==="paused";
+  const paused=()=>manuallyPaused||media.matches;
+  let onScroll=()=>{};
+  const clamp=(n,a=0,b=1)=>Math.min(b,Math.max(a,n));
   function syncMotion() {
-    const isPaused = paused();
-    root.classList.toggle("motion-paused", isPaused);
-    motionBtn.setAttribute("aria-pressed", String(isPaused));
-    motionBtn.setAttribute("aria-label", isPaused ? "Resume visual animations" : "Pause visual animations");
-    motionBtn.title = media.matches ? "Motion reduced by your device preference" : (isPaused ? "Resume visual animations" : "Pause visual animations");
-    motionBtn.querySelector("span").textContent = isPaused ? "▶" : "Ⅱ";
-    if (media.matches) motionBtn.setAttribute("aria-disabled", "true");
-    else motionBtn.removeAttribute("aria-disabled");
-    root.style.scrollBehavior = isPaused ? "auto" : "";
-    redraw();
+    const isPaused=paused();
+    root.classList.toggle("motion-paused",isPaused);
+    root.classList.toggle("story-enabled",!isPaused&&storyMedia.matches);
+    motionBtn.setAttribute("aria-pressed",String(isPaused));
+    motionBtn.setAttribute("aria-label",isPaused?"Resume visual animations":"Pause visual animations");
+    motionBtn.title=media.matches?"Motion reduced by your device preference":(isPaused?"Resume visual animations":"Pause visual animations");
+    motionBtn.querySelector("span").textContent=isPaused?"▶":"Ⅱ";
+    if(media.matches)motionBtn.setAttribute("aria-disabled","true");else motionBtn.removeAttribute("aria-disabled");
+    root.style.scrollBehavior=isPaused?"auto":"";
+    onScroll();
   }
-  motionBtn.addEventListener("click", () => {
-    if (media.matches) return;
-    manuallyPaused = !manuallyPaused;
-    save("portfolio-motion", manuallyPaused ? "paused" : "running");
+  motionBtn.addEventListener("click",()=>{
+    if(media.matches)return;
+    manuallyPaused=!manuallyPaused;
+    save("portfolio-motion",manuallyPaused?"paused":"running");
     syncMotion();
   });
-  if (media.addEventListener) media.addEventListener("change", syncMotion);
-  syncMotion();
-
+  if(media.addEventListener)media.addEventListener("change",syncMotion);
+  if(storyMedia.addEventListener)storyMedia.addEventListener("change",syncMotion);
   // Mobile navigation: keyboard accessible and doesn't trap visitors.
   const menu = document.querySelector(".mobile-menu");
   const nav = document.getElementById("main-nav");
@@ -85,167 +67,113 @@
     if (holder.children.length) document.getElementById("testimonials").hidden = false;
   }
 
-  // Progressive enhancement: content remains visible if IntersectionObserver
-  // or JavaScript is unavailable.
-  const reveals = [...document.querySelectorAll("[data-reveal]")];
-  if ("IntersectionObserver" in window && !paused()) {
-    root.classList.add("js");
-    reveals.forEach(el => {
-      const siblings = [...el.parentElement.children].filter(s => s.hasAttribute("data-reveal"));
-      el.style.setProperty("--delay", Math.min(4, siblings.indexOf(el)) * 55 + "ms");
-    });
-    const observer = new IntersectionObserver(entries => {
-      entries.forEach(entry => { if (entry.isIntersecting) {entry.target.classList.add("in");observer.unobserve(entry.target);} });
-    }, {rootMargin:"0px 0px -3% 0px", threshold: .08});
-    reveals.forEach(el => observer.observe(el));
-    // A deep link or very tall section must never be invisible.
-    if (location.hash) setTimeout(() => {
-      const target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
-      if (target) target.querySelectorAll("[data-reveal]").forEach(el => el.classList.add("in"));
-    }, 100);
-  }
-  document.addEventListener("focusin", e => {
-    const reveal = e.target.closest("[data-reveal]");
-    if (reveal) reveal.classList.add("in");
+  // Work scroll story. Content and links remain in their original document order.
+  // Only decorative project illustrations are cloned for the desktop sticky stage.
+  const showcase=document.querySelector(".work-showcase");
+  const cards=[...showcase.querySelectorAll(".project-card")];
+  const stage=document.createElement("div");
+  stage.className="work-stage";
+  stage.setAttribute("aria-hidden","true");
+  const frame=document.createElement("div");
+  frame.className="stage-frame";
+  const dots=document.createElement("div");
+  dots.className="stage-dots";
+  const caption=document.createElement("span");
+  const status=document.createElement("div");
+  status.className="stage-status";
+  const slides=[], indicators=[];
+  cards.forEach((card,i)=>{
+    const slide=document.createElement("div");
+    slide.className="stage-slide"+(i===0?" active":"");
+    slide.append(card.querySelector(".project-visual").cloneNode(true));
+    frame.append(slide);slides.push(slide);
+    const dot=document.createElement("span");
+    if(i===0)dot.className="active";
+    dots.append(dot);indicators.push(dot);
   });
-
-  // Scroll position and active nav state; no heavy scroll-linked parallax.
-  const progress = document.querySelector(".reading-progress span");
-  const navLinks = [...nav.querySelectorAll("a")];
-  const navSections = navLinks.map(a => document.querySelector(a.getAttribute("href")));
-  let scrollTick = false;
-  function onScroll() {
-    if (scrollTick) return;
-    scrollTick = true;
-    requestAnimationFrame(() => {
-      const max = document.documentElement.scrollHeight - innerHeight;
-      progress.style.transform = "scaleX(" + (max > 0 ? Math.min(1, Math.max(0, scrollY / max)) : 0) + ")";
-      let index = -1;
-      navSections.forEach((s, i) => {if (s.getBoundingClientRect().top <= 150) index = i;});
-      if (document.getElementById("enquiry").getBoundingClientRect().top <= 150) index = -1;
-      navLinks.forEach((a, i) => {
-        a.classList.toggle("active", index === i);
-        if (index === i) a.setAttribute("aria-current","location"); else a.removeAttribute("aria-current");
+  status.append(caption,dots);stage.append(frame,status);showcase.prepend(stage);
+  let activeIndex=-1;
+  function activate(i){
+    if(i===activeIndex)return;
+    activeIndex=i;
+    cards.forEach((card,j)=>card.classList.toggle("current",i===j));
+    slides.forEach((slide,j)=>slide.classList.toggle("active",i===j));
+    indicators.forEach((dot,j)=>dot.classList.toggle("active",i===j));
+    caption.textContent=cards[i].querySelector("h3").textContent;
+  }
+  activate(0);
+  // Reveal on entry, not via a time-based loop.
+  const reveals=[...document.querySelectorAll("[data-reveal]")];
+  if("IntersectionObserver" in window){
+    root.classList.add("js");
+    reveals.forEach(el=>{
+      const siblings=[...el.parentElement.children].filter(s=>s.hasAttribute("data-reveal"));
+      el.style.setProperty("--delay",Math.min(3,siblings.indexOf(el))*65+"ms");
+    });
+    const observer=new IntersectionObserver(entries=>{
+      entries.forEach(entry=>{
+        if(entry.isIntersecting){
+          entry.target.classList.add("in");observer.unobserve(entry.target);
+        }
       });
-      scrollTick = false;
-    });
+    },{rootMargin:"0px 0px -4% 0px",threshold:.07});
+    reveals.forEach(el=>observer.observe(el));
+    if(location.hash){
+      try {
+        const target=document.getElementById(decodeURIComponent(location.hash.slice(1)));
+        if(target)target.querySelectorAll("[data-reveal]").forEach(el=>el.classList.add("in"));
+      }catch(_){}
+    }
   }
-  window.addEventListener("scroll", onScroll, {passive:true});
+  document.addEventListener("focusin",e=>{
+    const reveal=e.target.closest("[data-reveal]");
+    if(reveal)reveal.classList.add("in");
+  });
+  // A single scheduled frame updates the reading position, hero camera and
+  // sticky stage using scroll geometry. Never captures or hijacks the wheel.
+  const progress=document.querySelector(".reading-progress span");
+  const navLinks=[...nav.querySelectorAll("a")];
+  const navSections=navLinks.map(a=>document.querySelector(a.getAttribute("href")));
+  const hero=document.getElementById("top");
+  const heroVisual=document.querySelector(".hero-visual");
+  let scrollTick=false;
+  function drawScroll(){
+    const viewport=innerHeight;
+    const max=root.scrollHeight-viewport;
+    progress.style.transform="scaleX("+(max>0?clamp(scrollY/max):0)+")";
+    let index=-1;
+    navSections.forEach((s,i)=>{if(s.getBoundingClientRect().top<=145)index=i;});
+    if(document.getElementById("enquiry").getBoundingClientRect().top<=145)index=-1;
+    navLinks.forEach((a,i)=>{
+      a.classList.toggle("active",index===i);
+      if(index===i)a.setAttribute("aria-current","location");else a.removeAttribute("aria-current");
+    });
+    if(!paused()&&storyMedia.matches){
+      const top=hero.getBoundingClientRect();
+      if(top.bottom>0&&top.top<viewport){
+        const t=clamp((70-top.top)/(Math.max(top.height,1)*.64));
+        heroVisual.style.setProperty("--hero-y",(t*40).toFixed(2)+"px");
+        heroVisual.style.setProperty("--hero-rotate",(t*-5.5).toFixed(2)+"deg");
+        heroVisual.style.setProperty("--hero-scale",(1+t*.075).toFixed(3));
+      }
+      const center=viewport*.54;
+      let closest=0,min=Infinity;
+      cards.forEach((card,i)=>{
+        const r=card.getBoundingClientRect(),dist=Math.abs((r.top+r.bottom)/2-center);
+        if(dist<min){min=dist;closest=i;}
+      });
+      activate(closest);
+    }
+    scrollTick=false;
+  }
+  onScroll=()=>{
+    if(scrollTick)return;
+    scrollTick=true;requestAnimationFrame(drawScroll);
+  };
+  window.addEventListener("scroll",onScroll,{passive:true});
+  window.addEventListener("resize",onScroll,{passive:true});
+  syncMotion();
   onScroll();
-
-  // 3-D orbital particle field. Perspective projection of real 3-D
-  // coordinates onto a Canvas2D overlay; no external runtime or CDN.
-  // The art underneath is an original compressed WebP, so it also works
-  // without WebGL, JavaScript, or on low-end phones.
-  const canvas = document.getElementById("aura");
-  const art = document.querySelector(".hero-art");
-  const artImage = document.querySelector(".art-image");
-  const hero = document.getElementById("top");
-  const ctx = canvas.getContext("2d", {alpha:true});
-  if (ctx) {
-    let w=0,h=0,raf=0,last=0,t=0,visible=true,pointerX=0,pointerY=0,smoothX=0,smoothY=0,color="#ff8453";
-    const particles = Array.from({length:84}, (_,i) => ({
-      theta: (i/84)*Math.PI*2 + Math.sin(i*3.13)*.36,
-      phi: Math.acos(2*((i*0.61803398875)%1)-1),
-      radius: .87+(i%11)/21,
-      speed: .12+(i%7)*.022,
-      size: .7+(i%5)*.23,
-      seed: i*2.39
-    }));
-    function size() {
-      const box=canvas.getBoundingClientRect();
-      w=box.width;h=box.height;
-      const dpr=Math.min(devicePixelRatio||1,1.7);
-      canvas.width=Math.max(1,Math.round(w*dpr));canvas.height=Math.max(1,Math.round(h*dpr));
-      ctx.setTransform(dpr,0,0,dpr,0,0);
-      draw(t);
-    }
-    function project(x,y,z,cx,cy,r,angle) {
-      // Rotate around the vertical axis, then pitch about the horizontal axis.
-      const ax=x*Math.cos(angle)-z*Math.sin(angle);
-      const az=x*Math.sin(angle)+z*Math.cos(angle);
-      const ay=y*Math.cos(.35)-az*Math.sin(.35);
-      const depth=y*Math.sin(.35)+az*Math.cos(.35);
-      const p=3.8/(3.8+depth);
-      return {x:cx+ax*r*p, y:cy+ay*r*p, z:depth, p};
-    }
-    function draw(time) {
-      ctx.clearRect(0,0,w,h);
-      if (!w || !h) return;
-      const narrow=innerWidth<=560;
-      const cx=w*(narrow?.64:.65)+smoothX*10,cy=h*(narrow?.35:.40)+smoothY*10;
-      const r=Math.min(w,h)*(narrow?.25:.31);
-      const px=pointerX*.25,py=pointerY*.15;
-      const count=narrow?45:particles.length;
-      const pts=[];
-      for(let i=0;i<count;i++) {
-        const p=particles[i],a=p.theta+time*p.speed+px;
-        const x=Math.sin(p.phi)*Math.cos(a)*p.radius;
-        const y=Math.cos(p.phi)*p.radius;
-        const z=Math.sin(p.phi)*Math.sin(a)*p.radius;
-        const q=project(x,y,z,cx,cy,r,time*.1+py);
-        q.size=p.size;q.seed=p.seed;pts.push(q);
-      }
-      pts.sort((a,b)=>b.z-a.z);
-      // Three thin moving, elliptic traces, each at a different 3-D tilt.
-      for(let j=0;j<3;j++){
-        ctx.beginPath();
-        for(let i=0;i<=72;i++){
-          const a=i/72*Math.PI*2;
-          const angle=time*.18+j*1.13;
-          const xx=Math.cos(a)*(1.17+j*.1);
-          const yy=Math.sin(a)*(.35+.12*j)*Math.cos(angle);
-          const zz=Math.sin(a)*(1.17+j*.1)*Math.sin(angle);
-          const q=project(xx,yy,zz,cx,cy,r,angle+j*.8);
-          if(i===0)ctx.moveTo(q.x,q.y);else ctx.lineTo(q.x,q.y);
-        }
-        ctx.strokeStyle=color;ctx.globalAlpha=.12+j*.025;ctx.lineWidth=.75;ctx.stroke();
-      }
-      for(const q of pts){
-        // Dim particles as they enter the text region.
-        const fade=Math.min(1,Math.max(0,(q.x-w*.16)/(w*.29)));
-        ctx.globalAlpha = fade*(.2+.4*(.5+.5*Math.sin(time*1.5+q.seed)))*Math.min(1,q.p);
-        ctx.fillStyle=color;
-        ctx.beginPath();ctx.arc(q.x,q.y,q.size*q.p,0,Math.PI*2);ctx.fill();
-        if(q.z<-.4 && q.size>1.2){
-          ctx.globalAlpha*=.36;ctx.beginPath();ctx.arc(q.x,q.y,q.size*q.p*3,0,Math.PI*2);ctx.fill();
-        }
-      }
-      ctx.globalAlpha=1;
-    }
-    function tick(now) {
-      raf=0;
-      if(paused()||!visible||document.hidden) return;
-      if(last) t+=Math.min((now-last)/1000,.045);
-      last=now;
-      smoothX+=(pointerX-smoothX)*.07;smoothY+=(pointerY-smoothY)*.07;
-      draw(t);
-      raf=requestAnimationFrame(tick);
-    }
-    function restart() {
-      color=getComputedStyle(root).getPropertyValue("--accent").trim()||"#ff8453";
-      if(raf) cancelAnimationFrame(raf);
-      raf=0;last=0;
-      if(paused()){pointerX=pointerY=smoothX=smoothY=0;artImage.style.setProperty("--px","0px");artImage.style.setProperty("--py","0px");}
-      draw(t);
-      if(!paused()&&visible&&!document.hidden)raf=requestAnimationFrame(tick);
-    }
-    redraw=restart;
-    size();restart();
-    if("ResizeObserver" in window)new ResizeObserver(size).observe(art);
-    else addEventListener("resize",size,{passive:true});
-    hero.addEventListener("pointermove",event=>{
-      if(paused()||!pointerMedia.matches)return;
-      const b=hero.getBoundingClientRect();
-      pointerX=((event.clientX-b.left)/b.width-.5)*2;
-      pointerY=((event.clientY-b.top)/b.height-.5)*2;
-      artImage.style.setProperty("--px",(-pointerX*7)+"px");
-      artImage.style.setProperty("--py",(-pointerY*6)+"px");
-    });
-    hero.addEventListener("pointerleave",()=>{pointerX=pointerY=0;artImage.style.setProperty("--px","0px");artImage.style.setProperty("--py","0px");});
-    if("IntersectionObserver" in window)new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;restart();}).observe(hero);
-    document.addEventListener("visibilitychange",restart);
-  }
 
   // Three-step enquiry flow preserved from the original site; it submits
   // only to a configured Apps Script URL. No data is collected in local storage.
